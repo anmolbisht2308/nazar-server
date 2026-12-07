@@ -1,0 +1,20 @@
+{
+  "name": "nazar-api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Nazar API: live order blocks, liquidity and strength ranking for NSE F&O stocks.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "ALWAYS_ON=1 node --watch src/index.ts",
+    "start": "node src/index.ts",
+    "universe": "node scripts/build-universe.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "5.9"
+  }
+}

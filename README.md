@@ -1,0 +1,50 @@
+# Nazar API
+
+Live order blocks, liquidity pools and a strength ranking for every NSE F&O stock (218 at the last build). Frontend: [nazar-frontend](https://github.com/anmolbisht2308/nazar-frontend).
+
+Node 22.18+ runs the TypeScript directly. There are no runtime dependencies and no build step.
+
+```bash
+npm run dev                  # http://localhost:3700, rescans every 30 s while the market is open
+npm start
+npm run universe             # refresh the F&O list and sectors from NSE's public files
+```
+
+## Endpoints
+
+| Endpoint | What it returns |
+|---|---|
+| `GET /api/board` | Every stock with score, bias (bullish / bearish / choppy), tags, order block, support / resistance and liquidity; plus sector flow, breadth and Nifty / Bank Nifty / VIX |
+| `GET /api/stock/:symbol?tf=5m\|15m\|1h\|1d` | Candles, today's VWAP and the full analysis (zones, liquidity pools, sweep, reading inputs) |
+| `GET /health` | `{ ok: true }` |
+
+`WEB_ORIGIN` is a comma-separated list of the browser origins allowed by CORS.
+
+## Rules (`src/engine.ts`)
+
+All rules run on 5-minute candles from the last 5 sessions.
+
+| Thing | Rule |
+|---|---|
+| Bullish order block | The last down candle before a move that closes at least 1 ATR above its high and above the 10-candle high (a break of structure). It dies when a candle closes below it. Bearish is the mirror. |
+| Liquidity | Unswept 3-bar swing highs and lows, equal highs and lows (within 0.12 ATR), and the previous day's high and low |
+| Sweep | In the last 6 candles, a wick through a resting level that closes back inside |
+| Score | Today's move in daily ATRs (±40), side of VWAP (±15), 5m EMA trend (±10), last break of structure (±10), position in the day's range (±10), and a recent sweep (±8). This is scaled by relative volume, damped on a choppy path, and soft-capped with tanh. Above +30 is bullish, below −30 is bearish. |
+
+## Data
+
+- Yahoo Finance's public chart endpoint. It is free and live for NSE, but unofficial. Use the short `Mozilla/5.0` user agent: a full browser user agent gets HTTP 429.
+- To swap in a broker feed (Upstox, Angel One, Fyers), change only `src/yahoo.ts`.
+- Showing live exchange data to paying users needs an NSE data licence.
+
+## Deploy
+
+```bash
+PROJECT_ID=nukkad-city WEB_ORIGIN=https://nazar.anmolbisht.com ./deploy/gcp.sh
+```
+
+The deploy is Cloud Run in asia-south1 and stays inside the free tier:
+
+- scales to zero, with at most one instance
+- CPU is billed only while a request is being answered
+- the board refreshes when a request finds it stale, so the first visit after idle waits about 15 seconds
