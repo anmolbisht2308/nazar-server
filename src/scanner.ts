@@ -49,6 +49,34 @@ export type Flow = {
   stocks: { s: string; p: number[] }[];
 };
 
+/** Returns over four windows for every stock and Nifty, for the sector map. */
+export type Returns = [number, number, number, number]; // today, 1 week, 1 month, 3 months (%)
+export type SectorData = {
+  updatedAt: number;
+  windows: ["1D", "1W", "1M", "3M"];
+  nifty: { r: Returns; d30: number | null };
+  stocks: { s: string; ind: string; r: Returns; d30: number | null }[];
+};
+const SESSIONS = [5, 21, 63]; // trading sessions back for 1W, 1M, 3M
+let sectorData: SectorData | null = null;
+let niftyDaily: { day: number; bars: Bar[] } | null = null;
+
+/** % returns for today and the last 5 / 21 / 63 sessions, ending at `ltp`. */
+function windowReturns(daily: Bar[], day: number, ltp: number, chgPct: number): Returns {
+  const hist = daily.filter((b) => dayOf(b.t) < day);
+  const back = (n: number) => {
+    const ref = hist[hist.length - n]?.c;
+    return ref ? (ltp / ref - 1) * 100 : NaN;
+  };
+  return [chgPct, back(SESSIONS[0]), back(SESSIONS[1]), back(SESSIONS[2])].map((x) => Math.round(x * 100) / 100) as Returns;
+}
+
+/** Day change as it stood 30 minutes ago (6 five-minute bars back), or null early in the day. */
+function chg30(bars: Bar[], day: number, prevClose: number): number | null {
+  const t = bars.filter((b) => dayOf(b.t) === day);
+  return t.length > 6 && prevClose ? Math.round((t[t.length - 7].c / prevClose - 1) * 10000) / 100 : null;
+}
+
 let board: Board | null = null;
 let flow: Flow | null = null;
 
@@ -99,13 +127,23 @@ async function loadStock(s: Stock): Promise<Cache> {
 
 async function build(): Promise<Board> {
   const started = Date.now();
-  let niftyBars: { bars: Bar[]; prevClose: number } | null = null;
+  let niftyBars: { bars: Bar[]; prevClose: number; price: number } | null = null;
   const [results, idx] = await Promise.all([
     pool(universe, 10, loadStock),
     pool(INDICES, 3, async (i) => {
       const ch = await fetchChart(i.yahoo, "5m", "1d");
       const pc = ch.prevClose ?? ch.bars[0]?.o ?? ch.price;
-      if (i.id === "NIFTY") niftyBars = { bars: ch.bars, prevClose: pc };
+      if (i.id === "NIFTY") {
+        niftyBars = { bars: ch.bars, prevClose: pc, price: ch.price };
+        const today = dayOf(Date.now() / 1000);
+        if (niftyDaily?.day !== today) {
+          try {
+            niftyDaily = { day: today, bars: (await fetchChart(i.yahoo, "1d", "6mo")).bars };
+          } catch {
+            /* keep yesterday's */
+          }
+        }
+      }
       return { id: i.id, name: i.name, price: ch.price, chgPct: pc ? ((ch.price - pc) / pc) * 100 : 0, spark: spark(ch.bars, 60) } satisfies IndexQuote;
     }),
   ]);
@@ -168,8 +206,25 @@ async function build(): Promise<Board> {
     if (!c?.analysis || c.analysis.sessionDay !== day) continue;
     stocks.push({ s: r.symbol, p: pathOf(today(c.bars), c.analysis.prevClose, open, len) });
   }
-  const nb = niftyBars as { bars: Bar[]; prevClose: number } | null;
+  const nb = niftyBars as { bars: Bar[]; prevClose: number; price: number } | null;
   flow = { updatedAt: board.updatedAt, open, step: STEP, nifty: nb ? pathOf(today(nb.bars), nb.prevClose, open, len) : [], stocks };
+
+  // Sector map: every stock's returns over 1D / 1W / 1M / 3M, and Nifty's.
+  sectorData = {
+    updatedAt: board.updatedAt,
+    windows: ["1D", "1W", "1M", "3M"],
+    nifty: (() => {
+      if (!nb || !nb.bars.length) return { r: [0, NaN, NaN, NaN] as Returns, d30: null };
+      const ltp = nb.price ?? nb.bars[nb.bars.length - 1].c;
+      return { r: windowReturns(niftyDaily?.bars ?? [], day, ltp, (ltp / nb.prevClose - 1) * 100), d30: chg30(nb.bars, day, nb.prevClose) };
+    })(),
+    stocks: rows.flatMap((r) => {
+      const c = cache.get(r.symbol);
+      if (!c?.analysis) return [];
+      const a = c.analysis;
+      return [{ s: r.symbol, ind: r.industry, r: windowReturns(c.daily, a.sessionDay, a.ltp, a.chgPct), d30: chg30(c.bars, a.sessionDay, a.prevClose) }];
+    }),
+  };
 
   console.log(`[scan] ${rows.length} stocks, ${failed.length} failed, ${((Date.now() - started) / 1000).toFixed(1)}s`);
   return board;
@@ -192,6 +247,12 @@ export async function getBoard(): Promise<Board> {
     refresh().catch((e) => console.error("[scan]", e));
   }
   return { ...board, market: marketStatus() };
+}
+
+/** Returns by window for the sector map, from the same scan as the board. */
+export async function getSectors(): Promise<SectorData> {
+  await getBoard();
+  return sectorData!;
 }
 
 /** Today's paths, from the same scan as the board (refreshes it when stale). */

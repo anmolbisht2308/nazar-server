@@ -26,6 +26,9 @@ export async function fetchChart(symbol: string, interval: "5m" | "1d", range: s
       for (let i = 0; i < r.timestamp.length; i++) {
         const o = q.open[i], h = q.high[i], l = q.low[i], c = q.close[i];
         if (o == null || h == null || l == null || c == null) continue;
+        // Yahoo appends a flat, zero-volume 15:30 bar holding the closing-auction price. It isn't a
+        // traded candle, and it fakes gaps and sweeps at the close, so intraday series drop it.
+        if (interval !== "1d" && (r.timestamp[i] + 19800) % 86400 >= 55800 && o === h && h === l && l === c) continue;
         bars.push({ t: r.timestamp[i], o, h, l, c, v: q.volume[i] ?? 0 });
       }
       return {

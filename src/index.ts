@@ -1,13 +1,14 @@
 // Nazar API. No framework, no runtime dependencies (Node 22 runs the .ts files directly).
 //   GET /api/board                 ranked boards, sectors, indices
 //   GET /api/flow                  every stock's path today (% from previous close, 5-minute grid)
+//   GET /api/sectors               every stock's and Nifty's return over 1D / 1W / 1M / 3M
 //   GET /api/stock/:symbol?tf=5m   candles (5m | 15m | 1h | 1d), VWAP and the full analysis
 //   GET /health
 // WEB_ORIGIN: comma-separated origins allowed to call the API from a browser.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { gzipSync } from "node:zlib";
 import { dayOf, resample } from "./engine.ts";
-import { getBoard, getFlow, getStock, startTimer } from "./scanner.ts";
+import { getBoard, getFlow, getSectors, getStock, startTimer } from "./scanner.ts";
 
 const PORT = Number(process.env.PORT ?? 3700);
 const ORIGINS = new Set(
@@ -70,13 +71,14 @@ createServer(async (req, res) => {
     if (url.pathname === "/health" || url.pathname === "/api/health") return json(req, res, 200, { ok: true });
     if (url.pathname === "/api/board") return json(req, res, 200, await getBoard());
     if (url.pathname === "/api/flow") return json(req, res, 200, await getFlow());
+    if (url.pathname === "/api/sectors") return json(req, res, 200, await getSectors());
     const m = url.pathname.match(/^\/api\/stock\/([A-Z0-9&_%-]+)$/i);
     if (m) {
       const tf = ["5m", "15m", "1h", "1d"].includes(url.searchParams.get("tf") ?? "") ? url.searchParams.get("tf")! : "5m";
       const p = await stockPayload(decodeURIComponent(m[1]).toUpperCase(), tf);
       return p ? json(req, res, 200, p) : json(req, res, 404, { error: "Not an F&O stock" });
     }
-    if (url.pathname === "/") return json(req, res, 200, { name: "Nazar API", endpoints: ["/api/board", "/api/flow", "/api/stock/:symbol?tf=5m|15m|1h|1d"] });
+    if (url.pathname === "/") return json(req, res, 200, { name: "Nazar API", endpoints: ["/api/board", "/api/flow", "/api/sectors", "/api/stock/:symbol?tf=5m|15m|1h|1d"] });
     json(req, res, 404, { error: "Not found" });
   } catch (e) {
     console.error(e);

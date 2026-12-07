@@ -1,4 +1,4 @@
-// Nazar engine: order blocks, liquidity pools, sweeps, structure and a strength score,
+// Nazar engine: order blocks, fair value gaps, liquidity pools, sweeps, structure and a strength score,
 // computed from 5-minute candles of the last few sessions plus daily candles.
 // Pure functions, no I/O. Times are unix seconds (UTC); sessions are split in IST.
 
@@ -11,6 +11,16 @@ export type Zone = {
   t: number; // start time of the order-block candle
   strength: number; // size of the move that left the zone, in ATRs
   tested: boolean; // price came back into it after leaving
+};
+
+/** Fair value gap: a 3-candle imbalance, trimmed to the part price has not traded back into yet. */
+export type Gap = {
+  kind: "bull" | "bear";
+  top: number;
+  bottom: number;
+  t: number; // start time of the middle (displacement) candle
+  size: number; // original gap height, in ATRs
+  touched: boolean; // price has traded into part of it
 };
 
 export type Level = { price: number; kind: "eqh" | "eql" | "pdh" | "pdl" | "swing-high" | "swing-low" | "day-high" | "day-low"; label: string; t?: number };
@@ -36,6 +46,7 @@ export type Analysis = {
   trend: "up" | "down" | "flat";
   bos: "up" | "down" | null; // last break of structure on 5m
   zones: Zone[]; // live (unmitigated) order blocks, nearest first per side
+  fvgs: Gap[]; // open fair value gaps, nearest first per side
   ob: Zone | null; // the zone that matters for the current bias
   liquidityAbove: Level | null;
   liquidityBelow: Level | null;
@@ -140,6 +151,38 @@ export function orderBlocks(bars: Bar[], atr: number[]): Zone[] {
   return zones.filter((z) => !z.dead).map(({ i: _i, dead: _d, ...z }) => z);
 }
 
+/**
+ * Fair value gaps. Bullish: a candle's low sits above the high of the candle two bars earlier, leaving
+ * a price range the middle candle skipped. Bearish is the mirror. Gaps under 0.4 ATR are noise and
+ * ignored. Later candles that trade into a gap trim it to the part still open; one that trades all the
+ * way through fills it, and it is dropped.
+ */
+export function fairValueGaps(bars: Bar[], atr: number[]): Gap[] {
+  const out: Gap[] = [];
+  for (let i = 2; i < bars.length; i++) {
+    const a = atr[i] || atr[atr.length - 1] || 0;
+    const first = bars[i - 2];
+    const third = bars[i];
+    let g: Gap | null = null;
+    if (third.l > first.h && third.l - first.h >= 0.4 * a) g = { kind: "bull", top: third.l, bottom: first.h, t: bars[i - 1].t, size: (third.l - first.h) / (a || 1), touched: false };
+    else if (third.h < first.l && first.l - third.h >= 0.4 * a) g = { kind: "bear", top: first.l, bottom: third.h, t: bars[i - 1].t, size: (first.l - third.h) / (a || 1), touched: false };
+    if (!g) continue;
+    let filled = false;
+    for (let j = i + 1; j < bars.length && !filled; j++) {
+      const b = bars[j];
+      if (g.kind === "bull") {
+        if (b.l <= g.bottom) filled = true;
+        else if (b.l < g.top) (g.top = b.l), (g.touched = true);
+      } else {
+        if (b.h >= g.top) filled = true;
+        else if (b.h > g.bottom) (g.bottom = b.h), (g.touched = true);
+      }
+    }
+    if (!filled) out.push(g);
+  }
+  return out;
+}
+
 type Session = { day: number; bars: Bar[] };
 
 function sessions(bars: Bar[]): Session[] {
@@ -220,6 +263,13 @@ export function analyze(bars: Bar[], daily: Bar[], ltpIn?: number): Analysis | n
   const bulls = all.filter((z) => z.kind === "bull" && z.bottom <= ltp).sort((a, b) => b.top - a.top).slice(0, 3);
   const bears = all.filter((z) => z.kind === "bear" && z.top >= ltp).sort((a, b) => a.bottom - b.bottom).slice(0, 3);
 
+  // Open fair value gaps: bullish ones at or below price, bearish ones at or above, nearest first.
+  const gaps = fairValueGaps(bars, atr);
+  const gapsBelow = gaps.filter((g) => g.kind === "bull" && g.bottom <= ltp).sort((a, b) => b.top - a.top).slice(0, 2);
+  const gapsAbove = gaps.filter((g) => g.kind === "bear" && g.top >= ltp).sort((a, b) => a.bottom - b.bottom).slice(0, 2);
+  // Only a real gap (0.6 ATR or more) earns the tag; smaller ones still show on the chart.
+  const inGap = [...gapsBelow, ...gapsAbove].find((g) => g.size >= 0.6 && ltp >= g.bottom - 0.1 * atr5 && ltp <= g.top + 0.1 * atr5);
+
   // Liquidity pools: unswept swing highs/lows, equal highs/lows, previous day high/low.
   const pools: Level[] = [];
   const tol = 0.12 * atr5;
@@ -296,6 +346,7 @@ export function analyze(bars: Bar[], daily: Bar[], ltpIn?: number): Analysis | n
 
   const tags: string[] = [];
   if (ob && ltp <= ob.top + 0.3 * atr5 && ltp >= ob.bottom - 0.3 * atr5) tags.push("At order block");
+  if (inGap) tags.push(inGap.kind === "bull" ? "In bullish FVG" : "In bearish FVG");
   if (sweep) tags.push(sweep.side === "sell" ? "Sell-side sweep" : "Buy-side sweep");
   if (rvol >= 1.5) tags.push(`Volume ${rvol.toFixed(1)}x`);
   if (bos) tags.push(bos === "up" ? "Broke structure up" : "Broke structure down");
@@ -305,7 +356,7 @@ export function analyze(bars: Bar[], daily: Bar[], ltpIn?: number): Analysis | n
     ltp, prevClose, chgPct, open, dayHigh, dayLow, vwap, atr5,
     atrDailyPct: prevClose ? (atrDaily / prevClose) * 100 : 0,
     normMove, rvol, efficiency, rangePos, trend, bos,
-    zones: [...bulls, ...bears], ob,
+    zones: [...bulls, ...bears], ob, fvgs: [...gapsBelow, ...gapsAbove],
     liquidityAbove, liquidityBelow, pools: [...above.slice(0, 4), ...below.slice(0, 4)],
     support, resistance, sweep,
     score, strength: Math.abs(score), bias, tags, sessionDay: today.day,
