@@ -27,7 +27,7 @@ export type BoardRow = {
   support: number | null; resistance: number | null;
   liquidityAbove: number | null; liquidityBelow: number | null;
 };
-export type Sector = { industry: string; count: number; avgChg: number; avgScore: number; adv: number; dec: number; leader: string; laggard: string };
+export type Sector = { industry: string; count: number; medChg: number; avgChg: number; avgScore: number; adv: number; dec: number; leader: string; laggard: string };
 export type IndexQuote = { id: string; name: string; price: number; chgPct: number; spark: number[] };
 export type Board = {
   updatedAt: number; // ms
@@ -95,6 +95,12 @@ function pathOf(bars: Bar[], prevClose: number, open: number, len: number): numb
   return out.map((x) => Math.round(x * 100) / 100);
 }
 let inflight: Promise<Board> | null = null;
+
+function median(xs: number[]) {
+  const v = [...xs].sort((a, b) => a - b);
+  const m = v.length >> 1;
+  return v.length ? (v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2) : 0;
+}
 
 function spark(bars: Bar[], n = 40): number[] {
   if (!bars.length) return [];
@@ -174,12 +180,15 @@ async function build(): Promise<Board> {
     const byChg = [...rs].sort((a, b) => b.chgPct - a.chgPct);
     return {
       industry, count: rs.length,
+      // The middle stock's change: one outlier can't drag a sector's number around. Nazar uses this
+      // same figure on the board, the Flow view and the Sector Map.
+      medChg: +median(rs.map((r) => r.chgPct)).toFixed(2),
       avgChg: +(rs.reduce((s, r) => s + r.chgPct, 0) / rs.length).toFixed(2),
       avgScore: Math.round(rs.reduce((s, r) => s + r.score, 0) / rs.length),
       adv: rs.filter((r) => r.chgPct > 0).length, dec: rs.filter((r) => r.chgPct < 0).length,
       leader: byChg[0].symbol, laggard: byChg[byChg.length - 1].symbol,
     };
-  }).sort((a, b) => b.avgChg - a.avgChg);
+  }).sort((a, b) => b.medChg - a.medChg);
 
   board = {
     updatedAt: Date.now(), dataTime, market: marketStatus(),
