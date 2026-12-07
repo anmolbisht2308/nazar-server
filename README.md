@@ -52,6 +52,7 @@ The deploy is Cloud Run in asia-south1 and stays inside the free tier:
 ## Backtest and paper-trading log
 
 - `node scripts/backtest.ts` replays the engine over the last ~60 days of 5-minute candles (no look-ahead) and prints results per strategy.
-- `node scripts/paper.ts` is a forward test of one frozen rule (trade the Bullish / Bearish board only in Nifty's direction, at 10:15 and 11:30, out by 15:20). A GitHub Action runs it after every close and commits the trades to [`paper/`](paper/README.md).
+- `node scripts/v2.ts` tests exit and risk rules: chosen on the first 70% of days, judged on the last 30%.
+- `node scripts/paper.ts` is a forward test of two frozen rules. v1 trades the Bullish / Bearish board only in Nifty's direction, at 10:15 and 11:30, out by 15:20. v2 is the same with a stop 3 × the 5-minute ATR away. A GitHub Action runs it after every close and commits the trades to [`paper/`](paper/README.md).
 
 Research only: no orders are placed and nothing here is investment advice.
