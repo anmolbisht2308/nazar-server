@@ -40,7 +40,32 @@ export type Board = {
   failed: string[];
 };
 
+/** Today's path of every stock, as % from the previous close on a shared 5-minute grid. */
+export type Flow = {
+  updatedAt: number;
+  open: number; // unix s of 09:15 IST on the session shown
+  step: number; // seconds between points
+  nifty: number[];
+  stocks: { s: string; p: number[] }[];
+};
+
 let board: Board | null = null;
+let flow: Flow | null = null;
+
+const SESSION_OPEN = 33300; // 09:15 IST, seconds after IST midnight
+const STEP = 300;
+
+/** Point 0 is the previous close at 09:15; point k is the close of the k-th 5-minute bar. Gaps carry forward. */
+function pathOf(bars: Bar[], prevClose: number, open: number, len: number): number[] {
+  const out: number[] = new Array(len).fill(NaN);
+  out[0] = 0;
+  for (const b of bars) {
+    const k = Math.round((b.t - open) / STEP) + 1;
+    if (k >= 1 && k < len) out[k] = (b.c / prevClose - 1) * 100;
+  }
+  for (let k = 1; k < len; k++) if (Number.isNaN(out[k])) out[k] = out[k - 1];
+  return out.map((x) => Math.round(x * 100) / 100);
+}
 let inflight: Promise<Board> | null = null;
 
 function spark(bars: Bar[], n = 40): number[] {
@@ -74,11 +99,13 @@ async function loadStock(s: Stock): Promise<Cache> {
 
 async function build(): Promise<Board> {
   const started = Date.now();
+  let niftyBars: { bars: Bar[]; prevClose: number } | null = null;
   const [results, idx] = await Promise.all([
     pool(universe, 10, loadStock),
     pool(INDICES, 3, async (i) => {
       const ch = await fetchChart(i.yahoo, "5m", "1d");
       const pc = ch.prevClose ?? ch.bars[0]?.o ?? ch.price;
+      if (i.id === "NIFTY") niftyBars = { bars: ch.bars, prevClose: pc };
       return { id: i.id, name: i.name, price: ch.price, chgPct: pc ? ((ch.price - pc) / pc) * 100 : 0, spark: spark(ch.bars, 60) } satisfies IndexQuote;
     }),
   ]);
@@ -128,6 +155,22 @@ async function build(): Promise<Board> {
     },
     sectors, rows, failed,
   };
+  // Flow: every stock's path through the latest session.
+  const day = Math.max(0, ...universe.map((u) => cache.get(u.symbol)?.analysis?.sessionDay ?? 0));
+  const open = day * 86400 - 19800 + SESSION_OPEN;
+  const today = (bars: Bar[]) => bars.filter((b) => dayOf(b.t) === day);
+  let last = 0;
+  for (const u of universe) for (const b of today(cache.get(u.symbol)?.bars ?? [])) last = Math.max(last, b.t);
+  const len = Math.max(2, Math.round((last - open) / STEP) + 2);
+  const stocks: Flow["stocks"] = [];
+  for (const r of rows) {
+    const c = cache.get(r.symbol);
+    if (!c?.analysis || c.analysis.sessionDay !== day) continue;
+    stocks.push({ s: r.symbol, p: pathOf(today(c.bars), c.analysis.prevClose, open, len) });
+  }
+  const nb = niftyBars as { bars: Bar[]; prevClose: number } | null;
+  flow = { updatedAt: board.updatedAt, open, step: STEP, nifty: nb ? pathOf(today(nb.bars), nb.prevClose, open, len) : [], stocks };
+
   console.log(`[scan] ${rows.length} stocks, ${failed.length} failed, ${((Date.now() - started) / 1000).toFixed(1)}s`);
   return board;
 }
@@ -149,6 +192,12 @@ export async function getBoard(): Promise<Board> {
     refresh().catch((e) => console.error("[scan]", e));
   }
   return { ...board, market: marketStatus() };
+}
+
+/** Today's paths, from the same scan as the board (refreshes it when stale). */
+export async function getFlow(): Promise<Flow> {
+  await getBoard();
+  return flow!;
 }
 
 export async function getStock(symbol: string) {
