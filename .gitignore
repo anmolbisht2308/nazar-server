@@ -3,3 +3,4 @@ node_modules
 !.env.example
 deploy/.env.deploy
 .DS_Store
+.backtest-cache*.json

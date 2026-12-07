@@ -1,0 +1,33 @@
+# Daily paper-trading log (scripts/paper.ts). Runs after the NSE close on weekdays and commits the
+# new trades to paper/. Free on a public repo. No orders are placed anywhere.
+name: Paper trading log
+
+on:
+  schedule:
+    - cron: "0 11 * * 1-5" # 16:30 IST, Monday to Friday
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: paper-log
+  cancel-in-progress: false
+
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Log today's paper trades
+        run: node scripts/paper.ts
+      - name: Commit the log
+        run: |
+          git add paper/
+          if git diff --cached --quiet; then echo "No new trades."; exit 0; fi
+          git -c user.name=anmolbisht2308 -c user.email=anmolbisht7@gmail.com commit -m "Paper log: $(date -u +%Y-%m-%d)"
+          git push

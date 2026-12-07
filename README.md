@@ -48,3 +48,10 @@ The deploy is Cloud Run in asia-south1 and stays inside the free tier:
 - scales to zero, with at most one instance
 - CPU is billed only while a request is being answered
 - the board refreshes when a request finds it stale, so the first visit after idle waits about 15 seconds
+
+## Backtest and paper-trading log
+
+- `node scripts/backtest.ts` replays the engine over the last ~60 days of 5-minute candles (no look-ahead) and prints results per strategy.
+- `node scripts/paper.ts` is a forward test of one frozen rule (trade the Bullish / Bearish board only in Nifty's direction, at 10:15 and 11:30, out by 15:20). A GitHub Action runs it after every close and commits the trades to [`paper/`](paper/README.md).
+
+Research only: no orders are placed and nothing here is investment advice.
