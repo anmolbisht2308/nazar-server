@@ -3,11 +3,16 @@
 //   GET /api/flow                  every stock's path today (% from previous close, 5-minute grid)
 //   GET /api/sectors               every stock's and Nifty's return over 1D / 1W / 1M / 3M
 //   GET /api/stock/:symbol?tf=5m   candles (5m | 15m | 1h | 1d), VWAP and the full analysis
+//   GET /api/funds/search?q=       mutual fund search (AMFI list, Growth option)
+//   GET /api/funds/compare?a=&b=   two funds side by side (AMFI codes): facts, returns, risk, growth, holdings
+//   GET /api/funds/symbols?isin=   NSE symbols for up to 300 ISINs (for holdings read in the browser)
 //   GET /health
 // WEB_ORIGIN: comma-separated origins allowed to call the API from a browser.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { gzipSync } from "node:zlib";
 import { dayOf, resample } from "./engine.ts";
+import { compareFunds, searchFunds } from "./funds.ts";
+import { symbolsFor } from "./holdings.ts";
 import { getBoard, getFlow, getSectors, getStock, startTimer } from "./scanner.ts";
 
 const PORT = Number(process.env.PORT ?? 3700);
@@ -72,13 +77,24 @@ createServer(async (req, res) => {
     if (url.pathname === "/api/board") return json(req, res, 200, await getBoard());
     if (url.pathname === "/api/flow") return json(req, res, 200, await getFlow());
     if (url.pathname === "/api/sectors") return json(req, res, 200, await getSectors());
+    if (url.pathname === "/api/funds/search") return json(req, res, 200, { results: await searchFunds((url.searchParams.get("q") ?? "").slice(0, 80)) });
+    if (url.pathname === "/api/funds/compare") {
+      const a = Number(url.searchParams.get("a")), b = Number(url.searchParams.get("b"));
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a <= 0 || b <= 0) return json(req, res, 400, { error: "Pick two funds" });
+      const c = await compareFunds(a, b);
+      return c ? json(req, res, 200, c) : json(req, res, 404, { error: "Fund not found in AMFI's list" });
+    }
+    if (url.pathname === "/api/funds/symbols") {
+      const isins = (url.searchParams.get("isin") ?? "").split(",").map((s) => s.trim().toUpperCase()).filter((s) => /^IN[A-Z0-9]{10}$/.test(s)).slice(0, 300);
+      return json(req, res, 200, { symbols: await symbolsFor(isins) });
+    }
     const m = url.pathname.match(/^\/api\/stock\/([A-Z0-9&_%-]+)$/i);
     if (m) {
       const tf = ["5m", "15m", "1h", "1d"].includes(url.searchParams.get("tf") ?? "") ? url.searchParams.get("tf")! : "5m";
       const p = await stockPayload(decodeURIComponent(m[1]).toUpperCase(), tf);
       return p ? json(req, res, 200, p) : json(req, res, 404, { error: "Not an F&O stock" });
     }
-    if (url.pathname === "/") return json(req, res, 200, { name: "Nazar API", endpoints: ["/api/board", "/api/flow", "/api/sectors", "/api/stock/:symbol?tf=5m|15m|1h|1d"] });
+    if (url.pathname === "/") return json(req, res, 200, { name: "Nazar API", endpoints: ["/api/board", "/api/flow", "/api/sectors", "/api/stock/:symbol?tf=5m|15m|1h|1d", "/api/funds/search?q=", "/api/funds/compare?a=&b=", "/api/funds/symbols?isin="] });
     json(req, res, 404, { error: "Not found" });
   } catch (e) {
     console.error(e);
