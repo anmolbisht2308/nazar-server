@@ -2,9 +2,10 @@
 //   - AMFI's daily NAV file (every scheme, its category and fund house): the search list
 //   - mfapi.in: full NAV history per AMFI scheme code
 //   - Kuvera's public fund data (by ISIN): expense ratio, AUM, managers, risk, turnover
-//   - holdings: see holdings.ts
+//   - holdings: Kuvera's public portfolio data for every fund (same month and sector labels for both sides),
+//     with the AMCs' own files (SBI, PPFAS) as a fallback: see holdings.ts
 // Nothing is personal advice: the page shows facts side by side.
-import { autoHouses, getHoldings, type Holdings } from "./holdings.ts";
+import { getHoldings, type Holdings } from "./holdings.ts";
 
 const UA = "Mozilla/5.0";
 const DAY = 86_400_000;
@@ -179,7 +180,7 @@ function stats(pts: NavPoint[]) {
 
 // ---------- Fund facts (Kuvera, by ISIN) ----------
 
-type Facts = { expenseRatio: number | null; aumCr: number | null; managers: string[]; risk: string | null; launched: string | null; objective: string | null; minSip: number | null; lockInDays: number | null; exitLoad: string | null };
+type Facts = { kuveraCode: string | null; expenseRatio: number | null; aumCr: number | null; managers: string[]; risk: string | null; launched: string | null; objective: string | null; minSip: number | null; lockInDays: number | null; exitLoad: string | null };
 
 const facts = cached(24 * 3600_000, async (isin: string): Promise<Facts | null> => {
   try {
@@ -188,6 +189,7 @@ const facts = cached(24 * 3600_000, async (isin: string): Promise<Facts | null> 
     if (!x) return null;
     const num = (v: unknown) => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
     return {
+      kuveraCode: typeof x.code === "string" ? x.code : null,
       expenseRatio: num(x.expense_ratio),
       aumCr: num(x.aum) != null ? Math.round(num(x.aum)! / 10) : null, // Kuvera reports AUM in ₹ million
       managers: String(x.fund_manager ?? "").split(/;\s*/).filter(Boolean),
@@ -217,14 +219,16 @@ export type FundSide = {
   facts: Facts | null;
   stats: ReturnType<typeof stats> | null;
   holdings: Holdings | null;
-  /** true when this AMC's files are fetched automatically (otherwise the browser reads a dropped file). */
-  autoHoldings: boolean;
 };
 
 async function side(code: number): Promise<FundSide | null> {
   const s = await schemeByCode(code);
   if (!s) return null;
-  const [pts, f, h] = await Promise.all([navHistory(code).catch(() => []), s.isin ? facts(s.isin) : Promise.resolve(null), getHoldings(s).catch(() => null)]);
+  const factsAndHoldings = async () => {
+    const f = s.isin ? await facts(s.isin) : null;
+    return [f, await getHoldings(s, f?.kuveraCode ?? null).catch(() => null)] as const;
+  };
+  const [pts, [f, h]] = await Promise.all([navHistory(code).catch(() => []), factsAndHoldings()]);
   const last = pts[pts.length - 1];
   return {
     code,
@@ -238,7 +242,6 @@ async function side(code: number): Promise<FundSide | null> {
     facts: f,
     stats: pts.length > 30 ? stats(pts) : null,
     holdings: h,
-    autoHoldings: autoHouses.includes(s.house),
   };
 }
 

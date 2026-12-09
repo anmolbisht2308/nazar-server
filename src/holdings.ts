@@ -1,9 +1,10 @@
-// Stock-level holdings from the AMCs' own SEBI monthly portfolio disclosures, fetched only where the
-// AMC's robots.txt allows it:
-//   - SBI Mutual Fund: one workbook with a sheet per scheme (www.sbimf.com/docs/default-source/scheme-portfolios/...)
-//   - PPFAS Mutual Fund: one workbook per scheme, linked from amc.ppfas.com/downloads/portfolio-disclosure/
-// Every other AMC: the web app reads the AMC's file in the browser (the user drops it in).
-// NSE symbols come from NSE's public equity list (ISIN → symbol).
+// Stock-level holdings for a scheme.
+//   1. Kuvera's public portfolio data (api.kuvera.in fund_portfolio_holdings), for every AMC: ISIN, NSE ticker,
+//      sector and % of AUM. Both funds in a comparison then share one portfolio month and one set of sector labels.
+//      Kuvera's terms restrict reuse of its data; the owner chose to use it for this free, noindex personal tool.
+//   2. Fallback when Kuvera has nothing: the AMCs' own SEBI monthly disclosures where robots.txt allows fetching
+//      them: SBI (one workbook, a sheet per scheme) and PPFAS (one file per scheme). NSE symbols for those come
+//      from NSE's public equity list (ISIN → symbol).
 import type { Scheme } from "./funds.ts";
 import { parsePortfolio, readXlsx, type Holding, type Portfolio } from "./xlsx.ts";
 
@@ -44,13 +45,6 @@ const symbols = memo(24 * HOUR, async () => {
   }
   return m;
 });
-
-export async function symbolsFor(isins: string[]): Promise<Record<string, string>> {
-  const m = await symbols().catch(() => new Map<string, string>());
-  const out: Record<string, string> = {};
-  for (const i of isins) { const s = m.get(i); if (s) out[i] = s; }
-  return out;
-}
 
 async function withSymbols(items: Holding[]): Promise<Holding[]> {
   const m = await symbols().catch(() => new Map<string, string>());
@@ -123,9 +117,50 @@ export function bestMatch(name: string, list: Portfolio[]): Portfolio | null {
   return bestScore >= 0.75 ? best : null;
 }
 
-export const autoHouses = ["SBI Mutual Fund", "PPFAS Mutual Fund"];
+// ---------- Kuvera ----------
 
-export async function getHoldings(s: Scheme): Promise<Holdings | null> {
+type KuveraRow = { portfolio_date: string; sector_name: string | null; company_name: string | null; security_name: string | null; security_asset_class: string | null; percentage_to_aum: number | null; holding_isin: string | null; country_id: string | null; ticker: string | null };
+
+const kuveraCache = new Map<string, { at: number; p: Promise<Holdings | null> }>();
+
+function kuvera(code: string): Promise<Holdings | null> {
+  const hit = kuveraCache.get(code);
+  if (hit && Date.now() - hit.at < 12 * HOUR) return hit.p;
+  if (kuveraCache.size > 400) kuveraCache.delete(kuveraCache.keys().next().value as string);
+  const p = (async () => {
+    const url = `https://api.kuvera.in/mf/api/v5/fund_portfolio_holdings/${encodeURIComponent(code)}.json`;
+    const res = await fetch(url, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) throw new Error(`Kuvera holdings: HTTP ${res.status}`);
+    const j = (await res.json()) as Record<string, KuveraRow[]>;
+    const rows = j[code] ?? Object.values(j)[0] ?? [];
+    const byKey = new Map<string, Holding>();
+    let asOf: string | null = null;
+    for (const r of rows) {
+      const w = Number(r.percentage_to_aum);
+      if (!Number.isFinite(w) || w <= 0) continue;
+      if (r.portfolio_date && (!asOf || r.portfolio_date > asOf)) asOf = r.portfolio_date;
+      const isin = r.holding_isin && /^[A-Z]{2}[A-Z0-9]{9}\d$/.test(r.holding_isin) ? r.holding_isin : null;
+      const equity = /^equity$/i.test(r.security_asset_class ?? "");
+      const kind: Holding["kind"] = equity ? (r.country_id && r.country_id !== "IND") || (isin && !isin.startsWith("IN")) ? "foreign" : "equity" : isin ? "debt" : "other";
+      const name = (r.company_name || r.security_name || isin || "Other").replace(/\s+/g, " ").trim();
+      const key = isin ?? `${kind}:${name.toLowerCase()}`;
+      const prev = byKey.get(key);
+      if (prev) { prev.weight += w; continue; }
+      byKey.set(key, { name, isin, symbol: r.ticker?.trim() || null, sector: equity ? r.sector_name || null : null, weight: w, kind });
+    }
+    const items = [...byKey.values()].map((h) => ({ ...h, weight: Math.round(h.weight * 100) / 100 })).sort((a, b) => b.weight - a.weight);
+    return items.length ? { asOf, source: "Kuvera", items } : null;
+  })();
+  kuveraCache.set(code, { at: Date.now(), p });
+  p.catch(() => kuveraCache.delete(code));
+  return p;
+}
+
+export async function getHoldings(s: Scheme, kuveraCode: string | null): Promise<Holdings | null> {
+  if (kuveraCode) {
+    const k = await kuvera(kuveraCode).catch(() => null);
+    if (k) return k;
+  }
   const src = s.house === "SBI Mutual Fund" ? sbi : s.house === "PPFAS Mutual Fund" ? ppfas : null;
   if (!src) return null;
   const { url, list } = await src();

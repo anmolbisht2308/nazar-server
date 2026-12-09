@@ -18,7 +18,6 @@ npm run universe             # refresh the F&O list and sectors from NSE's publi
 | `GET /api/stock/:symbol?tf=5m\|15m\|1h\|1d` | Candles, today's VWAP and the full analysis (zones, liquidity pools, sweep, reading inputs) |
 | `GET /api/funds/search?q=` | Mutual fund search over AMFI's scheme list (Growth option, Direct and Regular) |
 | `GET /api/funds/compare?a=&b=` | Two funds by AMFI code: NAV, returns (1M–10Y), volatility, worst fall, expense ratio, fund size, managers, growth of ₹10,000, and stock holdings where available |
-| `GET /api/funds/symbols?isin=` | NSE symbols for up to 300 ISINs (for holdings the browser reads from a dropped file) |
 | `GET /health` | `{ ok: true }` |
 
 `WEB_ORIGIN` is a comma-separated list of the browser origins allowed by CORS.
@@ -47,8 +46,8 @@ All free and public:
 - **Scheme list:** AMFI's daily `NAVAll.txt`, cached 12 hours.
 - **NAV history:** mfapi.in.
 - **Expense ratio, AUM, managers, risk label:** Kuvera's public fund data (via mf.captnemo.in), by ISIN.
-- **Holdings:** the AMCs' own SEBI monthly portfolio files, only where robots.txt allows fetching them: SBI (one workbook, a sheet per scheme) and PPFAS (one file per scheme). `src/xlsx.ts` is a dependency-free .xlsx reader; the web app has an identical copy and reads any other AMC's file in the browser.
-- **NSE symbols:** NSE's `EQUITY_L.csv` (ISIN → symbol).
+- **Holdings:** Kuvera's public portfolio data (`api.kuvera.in/mf/api/v5/fund_portfolio_holdings/<code>.json`) for every AMC, with ISIN, NSE ticker, sector and % of AUM, cached 12 hours. Both funds in a comparison share one portfolio month and one set of sector labels. Kuvera's terms restrict reuse of its data; this is accepted for a free, noindex, personal-use tool.
+- **Fallback holdings:** the AMCs' own SEBI monthly files where robots.txt allows fetching them: SBI and PPFAS. `src/xlsx.ts` is a dependency-free .xlsx reader; NSE symbols for these come from NSE's `EQUITY_L.csv`.
 
 ## Deploy
 
