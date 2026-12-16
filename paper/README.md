@@ -10,9 +10,9 @@ A forward test of two fixed rules on trading days the backtest never saw (from 2
 
 | | Days | Trades | Avg / trade | Win rate | Profit factor | Account growth | Worst fall | Edge (t) | Total at ₹1 lakh / trade |
 |---|---|---|---|---|---|---|---|---|---|
-| **v1: trade with Nifty** | 6 | 49 | -0.21% | 41% | 0.74 | -1.5% | -2.5% | -0.83 | ₹-10,460 |
-| **v2: v1 + 3× ATR stop** | 6 | 49 | -0.33% | 37% | 0.51 | -2.1% | -2.4% | -1.66 | ₹-16,070 |
-| All board picks (no filter) | 6 | 100 | -0.19% | 40% | 0.72 | -1.2% | -1.8% | -0.84 | ₹-19,240 |
+| **v1: trade with Nifty** | 7 | 57 | -0.22% | 42% | 0.73 | -1.8% | -2.5% | -1.00 | ₹-12,780 |
+| **v2: v1 + 3× ATR stop** | 7 | 57 | -0.30% | 39% | 0.54 | -2.2% | -2.4% | -1.77 | ₹-17,180 |
+| All board picks (no filter) | 7 | 116 | -0.19% | 41% | 0.73 | -1.3% | -1.8% | -0.95 | ₹-21,500 |
 | Backtest, 55 days (for reference) | 55 | 648 | +0.12% | 51% | 1.29 | +8.0% | -2.0% | +1.79 | ₹78,754 |
 
 Edge (t) above about 2 means the result is unlikely to be luck. It needs a few months of days before it means much.
@@ -21,6 +21,7 @@ Edge (t) above about 2 means the result is unlikely to be luck. It needs a few m
 
 | Date | Nifty at check | Rule trades | v1 avg | v2 avg | v2 stopped | All picks avg |
 |---|---|---|---|---|---|---|
+| 2026-12-16 | 10:15 -0.59%, 11:30 -0.42% | 8 | -0.29% | -0.14% | 3 | -0.14% |
 | 2026-12-15 | 10:15 -0.39%, 11:30 -0.14% | 9 | +0.33% | +0.19% | 2 | +0.13% |
 | 2026-12-14 | 10:15 -0.02%, 11:30 -0.11% | 9 | +0.10% | +0.10% | 2 | -0.27% |
 | 2026-12-11 | 10:15 -0.05%, 11:30 -0.21% | 8 | +0.55% | -0.93% | 6 | +0.78% |
