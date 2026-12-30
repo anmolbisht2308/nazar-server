@@ -10,9 +10,9 @@ A forward test of two fixed rules on trading days the backtest never saw (from 2
 
 | | Days | Trades | Avg / trade | Win rate | Profit factor | Account growth | Worst fall | Edge (t) | Total at ₹1 lakh / trade |
 |---|---|---|---|---|---|---|---|---|---|
-| **v1: trade with Nifty** | 15 | 121 | -0.24% | 43% | 0.67 | -3.7% | -3.7% | -1.32 | ₹-29,190 |
-| **v2: v1 + 3× ATR stop** | 15 | 121 | -0.21% | 41% | 0.65 | -3.1% | -3.2% | -1.41 | ₹-24,850 |
-| All board picks (no filter) | 15 | 248 | -0.15% | 42% | 0.77 | -2.2% | -2.2% | -1.24 | ₹-37,310 |
+| **v1: trade with Nifty** | 16 | 129 | -0.25% | 43% | 0.67 | -4.0% | -4.0% | -1.45 | ₹-32,130 |
+| **v2: v1 + 3× ATR stop** | 16 | 129 | -0.18% | 42% | 0.69 | -2.9% | -3.2% | -1.31 | ₹-23,480 |
+| All board picks (no filter) | 16 | 264 | -0.15% | 42% | 0.77 | -2.4% | -2.4% | -1.35 | ₹-40,330 |
 | Backtest, 55 days (for reference) | 55 | 648 | +0.12% | 51% | 1.29 | +8.0% | -2.0% | +1.79 | ₹78,754 |
 
 Edge (t) above about 2 means the result is unlikely to be luck. It needs a few months of days before it means much.
@@ -21,6 +21,7 @@ Edge (t) above about 2 means the result is unlikely to be luck. It needs a few m
 
 | Date | Nifty at check | Rule trades | v1 avg | v2 avg | v2 stopped | All picks avg |
 |---|---|---|---|---|---|---|
+| 2026-12-30 | 10:15 +0.60%, 11:30 -0.09% | 8 | -0.37% | +0.17% | 4 | -0.19% |
 | 2026-12-29 | 10:15 -0.10%, 11:30 -0.41% | 7 | -0.25% | -0.16% | 4 | -0.37% |
 | 2026-12-28 | 10:15 -0.29%, 11:30 +0.31% | 8 | -0.74% | -0.69% | 3 | -0.54% |
 | 2026-12-24 | 10:15 -0.63%, 11:30 -0.72% | 8 | +0.59% | +0.59% | 0 | -0.01% |
@@ -35,6 +36,5 @@ Edge (t) above about 2 means the result is unlikely to be luck. It needs a few m
 | 2026-12-11 | 10:15 -0.05%, 11:30 -0.21% | 8 | +0.55% | -0.93% | 6 | +0.78% |
 | 2026-12-10 | 10:15 -0.23%, 11:30 -0.42% | 8 | -0.20% | -0.06% | 2 | -0.39% |
 | 2026-12-09 | 10:15 +0.21%, 11:30 -0.09% | 7 | -1.02% | -0.39% | 3 | -0.59% |
-| 2026-12-08 | 10:15 +0.33%, 11:30 +0.80% | 8 | -1.25% | -0.99% | 5 | -0.84% |
 
 Every trade is in [trades.jsonl](trades.jsonl), one line each, never edited.
